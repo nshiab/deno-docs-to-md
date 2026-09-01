@@ -17,6 +17,14 @@ Deno.test("generate mixed docs (local + JSR)", async () => {
     const localContent =
       '/** @module Local Library\n * This is a local library.\n */\n\n/** A local function */\nexport function localFn() { return "hello"; }';
     await Deno.writeTextFile(path.join(tempDir, "src/index.ts"), localContent);
+    await Deno.writeTextFile(
+      path.join(tempDir, "deno.json"),
+      JSON.stringify({
+        name: "@example/local-library",
+        description: "A local library used to test generated documentation.",
+        repository: "https://github.com/example/local-library",
+      }),
+    );
 
     const mainPath = path.join(originalCwd, "main.ts");
 
@@ -36,6 +44,12 @@ Deno.test("generate mixed docs (local + JSR)", async () => {
     const mdPath = path.join(tempDir, "llm.md");
     const mdExists = fs.existsSync(mdPath);
     assertEquals(mdExists, true, "llm.md should be generated");
+    const llmsPath = path.join(tempDir, "llms.txt");
+    assertEquals(
+      fs.existsSync(llmsPath),
+      true,
+      "llms.txt should be generated",
+    );
 
     if (mdExists) {
       const content = await Deno.readTextFile(mdPath);
@@ -63,6 +77,27 @@ Deno.test("generate mixed docs (local + JSR)", async () => {
         "Should contain some JSR content (data)",
       );
     }
+
+    const llmsContent = await Deno.readTextFile(llmsPath);
+    assertEquals(llmsContent.includes("# Local Library"), true);
+    assertEquals(
+      llmsContent.includes(
+        "> A local library used to test generated documentation.",
+      ),
+      true,
+    );
+    assertEquals(
+      llmsContent.includes(
+        "https://raw.githubusercontent.com/example/local-library/main/llm.md",
+      ),
+      true,
+    );
+    assertEquals(
+      llmsContent.includes(
+        "https://jsr.io/@example/local-library/doc",
+      ),
+      true,
+    );
   } finally {
     await Deno.remove(tempDir, { recursive: true });
   }

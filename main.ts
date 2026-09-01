@@ -148,6 +148,12 @@ interface DenoDoc {
   nodes: DocNode[] | Record<string, any>;
 }
 
+interface PackageConfig {
+  name?: string;
+  description?: string;
+  repository?: string | { url?: string };
+}
+
 // #endregion
 
 /**
@@ -718,11 +724,93 @@ function generateMarkdownFromNodes(docNodes: DocNode[], outputPath: string) {
   }
 }
 
+function getModuleTitle(docNodes: DocNode[]): string {
+  const moduleDoc = docNodes.find((node: DocNode) => node.kind === "moduleDoc");
+  const moduleTag = moduleDoc?.jsDoc?.tags?.find((tag: JsDocTag) =>
+    tag.kind === "module"
+  );
+
+  if (moduleTag?.name) {
+    return moduleTag.name.split("\n")[0].trim() || "API Reference";
+  }
+
+  return "API Reference";
+}
+
+function getRepositoryUrl(config: PackageConfig): string | undefined {
+  const repository = typeof config.repository === "string"
+    ? config.repository
+    : config.repository?.url;
+  return repository?.replace(/^git\+/, "").replace(/\.git$/, "");
+}
+
+function getGitHubRawBase(repository: string): string | undefined {
+  const match = repository.match(
+    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/?$/,
+  );
+  return match
+    ? `https://raw.githubusercontent.com/${match[1]}/${match[2]}/main`
+    : undefined;
+}
+
+function generateLlmsTxt(
+  docNodes: DocNode[],
+  config: PackageConfig,
+  outputPath: string,
+) {
+  const title = getModuleTitle(docNodes);
+  const summary = (config.description ?? `${title} API documentation.`)
+    .replace(/\s+/g, " ")
+    .trim();
+  const repository = getRepositoryUrl(config);
+  const rawBase = repository ? getGitHubRawBase(repository) : undefined;
+  const lines = [`# ${title}`, "", `> ${summary}`, ""];
+
+  if (config.name) {
+    lines.push(
+      `Install with Deno: \`deno add jsr:${config.name}\``,
+      "",
+      `Install with Node.js: \`npm i ${config.name}\``,
+      "",
+      `Install with Bun: \`bun add ${config.name}\``,
+      "",
+    );
+  }
+
+  lines.push("## Documentation", "");
+  if (rawBase) {
+    lines.push(
+      `- [README](${rawBase}/README.md): Installation, quick start, concepts, and examples.`,
+      `- [Complete API reference](${rawBase}/llm.md): Generated documentation for public classes, methods, parameters, and examples.`,
+    );
+  }
+  if (config.name?.startsWith("@")) {
+    lines.push(
+      `- [JSR API reference](https://jsr.io/${config.name}/doc): Searchable documentation for the published package.`,
+    );
+  }
+
+  if (repository) {
+    lines.push(
+      "",
+      "## Optional",
+      "",
+      `- [Source repository](${repository}): Source code, issues, releases, and contribution guidance.`,
+    );
+  }
+
+  fs.writeFileSync(outputPath, `${lines.join("\n")}\n`);
+  console.log(
+    `✅ Agent documentation index successfully generated at ${outputPath}\n`,
+  );
+}
+
 // --- Execution ---
 
 async function run() {
   const args = Deno.args;
   const outputMarkdown = "llm.md";
+  const outputLlmsTxt = "llms.txt";
   const entrypoint = "./src/index.ts";
 
   const libraries = args
@@ -779,6 +867,16 @@ async function run() {
   }
 
   generateMarkdownFromNodes(allDocNodes, outputMarkdown);
+
+  let config: PackageConfig = {};
+  if (fs.existsSync("deno.json")) {
+    try {
+      config = JSON.parse(fs.readFileSync("deno.json", "utf8"));
+    } catch (error) {
+      console.warn(`Could not read deno.json for llms.txt: ${error}`);
+    }
+  }
+  generateLlmsTxt(allDocNodes, config, outputLlmsTxt);
 }
 
 if (import.meta.main) {

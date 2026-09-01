@@ -1,8 +1,8 @@
 # deno-docs-to-md
 
-Transform Deno documentation into a single `llm.md` file, perfect for providing
-context to LLMs. It automatically combines local source code documentation with
-optional secondary libraries from JSR.
+Transform Deno documentation into a complete `llm.md` API reference and a
+concise `llms.txt` index for AI coding assistants and agents. The tool combines
+local source code documentation with optional secondary libraries from JSR.
 
 ## Usage
 
@@ -37,7 +37,10 @@ The tool will use the local library's title and module documentation (from
 `./src/index.ts`) as the primary heading. Subsequent symbols from JSR libraries
 will be appended.
 
-The output is always saved to `llm.md`.
+The complete API reference is saved to `llm.md`. A concise `llms.txt` file is
+also generated from the module documentation and package metadata in
+`deno.json`, with links to the README, complete reference, JSR documentation,
+and source repository when available.
 
 ## Requirements
 
