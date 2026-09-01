@@ -1,6 +1,7 @@
 {
   "version": "5",
   "specifiers": {
+    "jsr:@nshiab/bump-version@*": "0.1.4",
     "jsr:@nshiab/journalism-ai@^1.2.18": "1.2.20",
     "jsr:@nshiab/journalism-climate@^1.0.6": "1.0.8",
     "jsr:@nshiab/journalism-dataviz@^1.0.10": "1.0.13",
@@ -40,6 +41,9 @@
     "npm:ollama@~0.6.3": "0.6.3"
   },
   "jsr": {
+    "@nshiab/bump-version@0.1.4": {
+      "integrity": "f00c57584240d658426fa7b5b5b12eb14c0ecebcf360daf7ca1033946e60ba29"
+    },
     "@nshiab/journalism@2.8.9": {
       "integrity": "c05291066d1003d2bc01582f0640d9f86b674adcb16ddff2fe2f34aeb3dde3a9",
       "dependencies": [
