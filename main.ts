@@ -330,7 +330,7 @@ function generateTypeRepr(tsType?: TsTypeDef): string {
     }
     case "literal": {
       if (tsType.literal?.kind === "string") {
-        return `"${tsType.literal.string}"`;
+        return `"${(tsType.literal.string ?? "").replace(ansiRegex, "")}"`;
       }
       if (tsType.literal?.kind === "number") {
         return `${tsType.literal.number}`;
@@ -338,7 +338,7 @@ function generateTypeRepr(tsType?: TsTypeDef): string {
       if (tsType.literal?.kind === "boolean") {
         return `${tsType.literal.boolean}`;
       }
-      return tsType.repr || "any";
+      return cleanRepr || "any";
     }
     default:
       // Fallback to cleanRepr if available and not empty
