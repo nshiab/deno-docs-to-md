@@ -21,6 +21,7 @@ Deno.test("generate mixed docs (local + JSR)", async () => {
       path.join(tempDir, "deno.json"),
       JSON.stringify({
         name: "@example/local-library",
+        version: "1.2.3",
         description: "A local library used to test generated documentation.",
         repository: "https://github.com/example/local-library",
       }),
@@ -29,7 +30,12 @@ Deno.test("generate mixed docs (local + JSR)", async () => {
     const mainPath = path.join(originalCwd, "main.ts");
 
     const command = new Deno.Command(Deno.execPath(), {
-      args: ["run", "-A", mainPath, "--jsr=@nshiab/simple-data-analysis-core"],
+      args: [
+        "run",
+        "-A",
+        mainPath,
+        "--jsr=@nshiab/simple-data-analysis-core@2.0.1",
+      ],
       cwd: tempDir,
     });
 
@@ -69,6 +75,13 @@ Deno.test("generate mixed docs (local + JSR)", async () => {
         true,
         "Should contain local function",
       );
+      assertEquals(content.includes("- Version: `1.2.3`"), true);
+      assertEquals(
+        content.includes(
+          "- Includes: `@nshiab/simple-data-analysis-core@2.0.1`",
+        ),
+        true,
+      );
 
       // Check for JSR content
       assertEquals(
@@ -80,6 +93,13 @@ Deno.test("generate mixed docs (local + JSR)", async () => {
 
     const llmsContent = await Deno.readTextFile(llmsPath);
     assertEquals(llmsContent.includes("# Local Library"), true);
+    assertEquals(llmsContent.includes("- Version: `1.2.3`"), true);
+    assertEquals(
+      llmsContent.includes(
+        "- Includes: `@nshiab/simple-data-analysis-core@2.0.1`",
+      ),
+      true,
+    );
     assertEquals(
       llmsContent.includes(
         "> A local library used to test generated documentation.",

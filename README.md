@@ -40,7 +40,9 @@ will be appended.
 The complete API reference is saved to `llm.md`. A concise `llms.txt` file is
 also generated from the module documentation and package metadata in
 `deno.json`, with links to the README, complete reference, JSR documentation,
-and source repository when available.
+and source repository when available. Both files identify the local package and
+version. When secondary JSR libraries are included, their resolved versions are
+listed as well.
 
 ## Requirements
 

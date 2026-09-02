@@ -150,8 +150,14 @@ interface DenoDoc {
 
 interface PackageConfig {
   name?: string;
+  version?: string;
   description?: string;
   repository?: string | { url?: string };
+}
+
+interface PackageReference {
+  name: string;
+  version?: string;
 }
 
 // #endregion
@@ -623,9 +629,16 @@ const generateClassMarkdown = (node: DocNode): string => {
 /**
  * Main function to generate the complete Markdown documentation.
  * @param docNodes - The list of DocNode objects to document.
+ * @param config - Package metadata read from deno.json.
+ * @param includedPackages - JSR packages whose APIs are included.
  * @param outputPath - The path where the output Markdown file will be saved.
  */
-function generateMarkdownFromNodes(docNodes: DocNode[], outputPath: string) {
+function generateMarkdownFromNodes(
+  docNodes: DocNode[],
+  config: PackageConfig,
+  includedPackages: PackageReference[],
+  outputPath: string,
+) {
   try {
     const publicNodes: DocNode[] = [];
     const seenNames = new Map<string, DocNode>();
@@ -684,27 +697,26 @@ function generateMarkdownFromNodes(docNodes: DocNode[], outputPath: string) {
       `Found ${publicNodes.length} unique public functions/classes to document.`,
     );
 
-    let markdownContent = "";
-
     const moduleDoc = docNodes.find((node: DocNode) =>
       node.kind === "moduleDoc"
     );
+    const moduleTag = moduleDoc?.jsDoc?.tags?.find((tag: JsDocTag) =>
+      tag.kind === "module"
+    );
+    let title = "API Reference";
+    let description = "";
 
-    if (moduleDoc?.jsDoc?.tags) {
-      const moduleTag = moduleDoc.jsDoc.tags.find((tag: JsDocTag) =>
-        tag.kind === "module"
-      );
-      if (moduleTag?.name) {
-        const [title, ...description] = moduleTag.name.split("\n");
-        markdownContent += `# ${title.trim()}\n\n`;
-        markdownContent += `${description.join("\n").trim()}\n\n`;
-      } else if (moduleDoc.jsDoc.doc) {
-        markdownContent += `# API Reference\n\n`;
-        markdownContent += `${moduleDoc.jsDoc.doc.trim()}\n\n`;
-      }
-    } else {
-      markdownContent += `# API Reference\n\n`;
+    if (moduleTag?.name) {
+      const [moduleTitle, ...moduleDescription] = moduleTag.name.split("\n");
+      title = moduleTitle.trim() || title;
+      description = moduleDescription.join("\n").trim();
+    } else if (moduleDoc?.jsDoc?.doc) {
+      description = moduleDoc.jsDoc.doc.trim();
     }
+
+    let markdownContent = `# ${title}\n\n`;
+    markdownContent += generatePackageMetadata(config, includedPackages);
+    if (description) markdownContent += `${description}\n\n`;
 
     publicNodes.forEach((node: DocNode) => {
       if (node.kind === "function") {
@@ -737,6 +749,60 @@ function getModuleTitle(docNodes: DocNode[]): string {
   return "API Reference";
 }
 
+function formatPackageReference(packageReference: PackageReference): string {
+  return packageReference.version
+    ? `${packageReference.name}@${packageReference.version}`
+    : packageReference.name;
+}
+
+function generatePackageMetadata(
+  config: PackageConfig,
+  includedPackages: PackageReference[],
+): string {
+  const lines: string[] = [];
+
+  if (config.name) lines.push(`- Package: \`${config.name}\``);
+  if (config.version) lines.push(`- Version: \`${config.version}\``);
+  if (includedPackages.length > 0) {
+    lines.push(
+      `- Includes: ${
+        includedPackages.map((packageReference) =>
+          `\`${formatPackageReference(packageReference)}\``
+        ).join(", ")
+      }`,
+    );
+  }
+
+  return lines.length > 0 ? `${lines.join("\n")}\n\n` : "";
+}
+
+function getJsrPackageReference(
+  specifier: string,
+  docNodes: DocNode[],
+): PackageReference | undefined {
+  const requested = specifier.match(
+    /^(?:jsr:)?(@[^/]+\/[^/@]+)(?:@([^/]+))?(?:\/.*)?$/,
+  );
+  if (!requested) return undefined;
+
+  const [, name, requestedVersion] = requested;
+  const resolved = docNodes
+    .map((node) => node.filename)
+    .filter((filename): filename is string => Boolean(filename))
+    .map((filename) =>
+      filename.match(/^https:\/\/jsr\.io\/(@[^/]+\/[^/]+)\/([^/]+)\//)
+    )
+    .find((match) => match?.[1] === name);
+  const exactRequestedVersion = requestedVersion?.match(
+    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/,
+  )?.[0];
+
+  return {
+    name,
+    version: resolved?.[2] ?? exactRequestedVersion,
+  };
+}
+
 function getRepositoryUrl(config: PackageConfig): string | undefined {
   const repository = typeof config.repository === "string"
     ? config.repository
@@ -756,6 +822,7 @@ function getGitHubRawBase(repository: string): string | undefined {
 function generateLlmsTxt(
   docNodes: DocNode[],
   config: PackageConfig,
+  includedPackages: PackageReference[],
   outputPath: string,
 ) {
   const title = getModuleTitle(docNodes);
@@ -765,6 +832,9 @@ function generateLlmsTxt(
   const repository = getRepositoryUrl(config);
   const rawBase = repository ? getGitHubRawBase(repository) : undefined;
   const lines = [`# ${title}`, "", `> ${summary}`, ""];
+  const packageMetadata = generatePackageMetadata(config, includedPackages)
+    .trimEnd();
+  if (packageMetadata) lines.push(packageMetadata, "");
 
   if (config.name) {
     lines.push(
@@ -818,6 +888,15 @@ async function run() {
     .flatMap((arg) => arg.split("=")[1].split(","));
 
   const allDocNodes: DocNode[] = [];
+  const includedPackages: PackageReference[] = [];
+  let config: PackageConfig = {};
+  if (fs.existsSync("deno.json")) {
+    try {
+      config = JSON.parse(fs.readFileSync("deno.json", "utf8"));
+    } catch (error) {
+      console.warn(`Could not read deno.json: ${error}`);
+    }
+  }
 
   // Local documentation
   if (fs.existsSync(entrypoint)) {
@@ -864,19 +943,17 @@ async function run() {
     const rawData = JSON.parse(new TextDecoder().decode(stdout));
     const normalized = normalizeDocNodes(rawData);
     allDocNodes.push(...normalized);
+    const packageReference = getJsrPackageReference(lib, normalized);
+    if (packageReference) includedPackages.push(packageReference);
   }
 
-  generateMarkdownFromNodes(allDocNodes, outputMarkdown);
-
-  let config: PackageConfig = {};
-  if (fs.existsSync("deno.json")) {
-    try {
-      config = JSON.parse(fs.readFileSync("deno.json", "utf8"));
-    } catch (error) {
-      console.warn(`Could not read deno.json for llms.txt: ${error}`);
-    }
-  }
-  generateLlmsTxt(allDocNodes, config, outputLlmsTxt);
+  generateMarkdownFromNodes(
+    allDocNodes,
+    config,
+    includedPackages,
+    outputMarkdown,
+  );
+  generateLlmsTxt(allDocNodes, config, includedPackages, outputLlmsTxt);
 }
 
 if (import.meta.main) {
